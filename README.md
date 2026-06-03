@@ -3,11 +3,14 @@
 App that calculates best move
 
 ## Tech stack 
-- Vite, React, Typescript, tailwindcss, shadcnui
+- Vite 8, React, TypeScript, Tailwind CSS, shadcn/ui
+
+**Node.js:** Vite 8 requires **20.19+** or **22.12+**. Use [nvm](https://github.com/nvm-sh/nvm): `nvm use` (reads `.nvmrc`).
 
 ## Run locally
 
 ```bash
+nvm use   # optional, if using nvm
 npm install
 npm run dev
 ```

@@ -6,9 +6,36 @@ import { Sparkles } from 'lucide-react'
 
 interface RecommendationPanelProps {
   recommendation: Recommendation | null
+  computing?: boolean
+  idle?: boolean
 }
 
-export function RecommendationPanel({ recommendation }: RecommendationPanelProps) {
+export function RecommendationPanel({
+  recommendation,
+  computing = false,
+  idle = false,
+}: RecommendationPanelProps) {
+  if (computing) {
+    return (
+      <Card className="border-dashed">
+        <CardContent className="py-8 text-center text-muted-foreground">
+          Calculating best move…
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (idle) {
+    return (
+      <Card className="border-dashed">
+        <CardContent className="py-8 text-center text-muted-foreground">
+          Set your dice and scorecard, then press{' '}
+          <span className="font-medium text-foreground">Suggest best move</span>.
+        </CardContent>
+      </Card>
+    )
+  }
+
   if (!recommendation) {
     return (
       <Card className="border-dashed">

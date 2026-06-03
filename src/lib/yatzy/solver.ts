@@ -27,6 +27,24 @@ export interface ScoreRecommendation {
 
 export type Recommendation = KeepRecommendation | ScoreRecommendation
 
+const ALL_CATEGORIES: Category[] = [
+  'ones',
+  'twos',
+  'threes',
+  'fours',
+  'fives',
+  'sixes',
+  'onePair',
+  'twoPairs',
+  'threeOfAKind',
+  'fourOfAKind',
+  'smallStraight',
+  'largeStraight',
+  'fullHouse',
+  'yatzy',
+  'chance',
+]
+
 function bestCategoryValue(
   dice: DieValue[],
   scorecard: Scorecard,
@@ -90,21 +108,105 @@ function enumerateOutcomes(count: number): DieValue[][] {
   return out
 }
 
+function sampleOutcomes(count: number, samples = 36): DieValue[][] {
+  if (count <= 2) return enumerateOutcomes(count)
+  const out: DieValue[][] = []
+  for (let i = 0; i < samples; i++) {
+    out.push(
+      Array.from(
+        { length: count },
+        () => (Math.floor(Math.random() * 6) + 1) as DieValue,
+      ),
+    )
+  }
+  return out
+}
+
+function maskKey(mask: boolean[]): string {
+  return mask.map((k) => (k ? '1' : '0')).join('')
+}
+
+/** Plausible keep strategies — avoids evaluating all 32 subsets. */
+function candidateKeepMasks(dice: DieValue[]): boolean[][] {
+  const masks: boolean[][] = []
+  const seen = new Set<string>()
+
+  const add = (mask: boolean[]) => {
+    const key = maskKey(mask)
+    if (!seen.has(key)) {
+      seen.add(key)
+      masks.push([...mask])
+    }
+  }
+
+  add([false, false, false, false, false])
+
+  for (let face = 1; face <= 6; face++) {
+    add(dice.map((d) => d === face))
+  }
+
+  const byValue = new Map<number, number[]>()
+  dice.forEach((d, i) => {
+    const arr = byValue.get(d) ?? []
+    arr.push(i)
+    byValue.set(d, arr)
+  })
+
+  for (const indices of byValue.values()) {
+    if (indices.length >= 2) {
+      const mask = Array(5).fill(false)
+      for (const i of indices) mask[i] = true
+      add(mask)
+    }
+  }
+
+  const sortedUnique = [...new Set(dice)].sort((a, b) => a - b)
+  for (let start = 1; start <= 3; start++) {
+    const seq = [start, start + 1, start + 2, start + 3]
+    if (seq.every((v) => sortedUnique.includes(v as DieValue))) {
+      add(dice.map((d) => seq.includes(d)))
+    }
+  }
+
+  add([true, true, true, true, true])
+
+  return masks
+}
+
+const evMemo = new Map<string, number>()
+
+function evCacheKey(
+  dice: DieValue[],
+  keepMask: boolean[],
+  rerollsLeft: number,
+  scorecard: Scorecard,
+): string {
+  const sorted = [...dice].sort().join('')
+  const used = ALL_CATEGORIES.map((c) => (scorecard[c] !== undefined ? '1' : '0')).join('')
+  return `${sorted}|${maskKey(keepMask)}|${rerollsLeft}|${used}`
+}
+
 function expectedValueAfterRerolls(
   dice: DieValue[],
   keepMask: boolean[],
   rerollsLeft: number,
   scorecard: Scorecard,
 ): number {
+  const cacheKey = evCacheKey(dice, keepMask, rerollsLeft, scorecard)
+  const cached = evMemo.get(cacheKey)
+  if (cached !== undefined) return cached
+
   const kept = dice.filter((_, i) => keepMask[i])
   const rerollCount = 5 - kept.length
 
-  if (rerollsLeft === 0 || rerollCount === 5 && kept.length === 0) {
+  if (rerollsLeft === 0) {
     const best = bestCategoryValue(dice, scorecard)
-    return best?.value ?? 0
+    const result = best?.value ?? 0
+    evMemo.set(cacheKey, result)
+    return result
   }
 
-  const outcomes = enumerateOutcomes(rerollCount)
+  const outcomes = sampleOutcomes(rerollCount)
   const prob = 1 / outcomes.length
   let ev = 0
 
@@ -115,8 +217,7 @@ function expectedValueAfterRerolls(
       ev += prob * (best?.value ?? 0)
     } else {
       let bestEv = 0
-      for (let mask = 0; mask < 32; mask++) {
-        const m = Array.from({ length: 5 }, (_, i) => ((mask >> i) & 1) === 1)
+      for (const m of candidateKeepMasks(nextDice)) {
         const evKeep = expectedValueAfterRerolls(
           nextDice,
           m,
@@ -129,6 +230,7 @@ function expectedValueAfterRerolls(
     }
   }
 
+  evMemo.set(cacheKey, ev)
   return ev
 }
 
@@ -137,14 +239,14 @@ export function solve(
   rollNumber: 1 | 2 | 3,
   scorecard: Scorecard,
 ): Recommendation | null {
+  evMemo.clear()
   const rerollsLeft = 3 - rollNumber
 
   if (rerollsLeft > 0) {
     let bestMask: boolean[] = Array(5).fill(false)
     let bestEv = -Infinity
 
-    for (let mask = 0; mask < 32; mask++) {
-      const keepMask = Array.from({ length: 5 }, (_, i) => ((mask >> i) & 1) === 1)
+    for (const keepMask of candidateKeepMasks(dice)) {
       const ev = expectedValueAfterRerolls(dice, keepMask, rerollsLeft, scorecard)
       if (ev > bestEv) {
         bestEv = ev
@@ -189,11 +291,9 @@ export function allCategoryScores(
   scorecard: Scorecard,
 ): { category: Category; score: number; available: boolean }[] {
   const open = new Set(availableCategories(scorecard))
-  return (['ones', 'twos', 'threes', 'fours', 'fives', 'sixes', 'onePair', 'twoPairs', 'threeOfAKind', 'fourOfAKind', 'smallStraight', 'largeStraight', 'fullHouse', 'yatzy', 'chance'] as Category[]).map(
-    (category) => ({
-      category,
-      score: scoreCategory(dice, category),
-      available: open.has(category),
-    }),
-  )
+  return ALL_CATEGORIES.map((category) => ({
+    category,
+    score: scoreCategory(dice, category),
+    available: open.has(category),
+  }))
 }

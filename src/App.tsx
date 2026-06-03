@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
+import { useSolver } from '@/hooks/useSolver'
 import { DiceInput } from '@/components/DiceInput'
 import { RecommendationPanel } from '@/components/RecommendationPanel'
 import { ScorecardPanel } from '@/components/ScorecardPanel'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { allCategoryScores, solve } from '@/lib/yatzy/solver'
+import { allCategoryScores } from '@/lib/yatzy/solver'
 import {
   availableCategories,
   type Category,
@@ -28,10 +29,8 @@ export default function App() {
   const [rollNumber, setRollNumber] = useState<1 | 2 | 3>(1)
   const [scorecard, setScorecard] = useState<Scorecard>(emptyScorecard)
 
-  const recommendation = useMemo(
-    () => solve(dice, rollNumber, scorecard),
-    [dice, rollNumber, scorecard],
-  )
+  const { recommendation, computing, runSolver, clearRecommendation } =
+    useSolver(dice, rollNumber, scorecard)
 
   const previews = useMemo(() => {
     const rows = allCategoryScores(dice, scorecard)
@@ -47,11 +46,13 @@ export default function App() {
     recommendation?.kind === 'score' ? recommendation.category : undefined
 
   function setDie(index: number, value: DieValue) {
+    clearRecommendation()
     setDice((prev) => prev.map((d, i) => (i === index ? value : d)))
   }
 
   function rollDice() {
     if (rollNumber >= 3) return
+    clearRecommendation()
     const mask = keepMask ?? Array(5).fill(false)
     setDice((prev) =>
       prev.map((d, i) => (mask[i] ? d : randomDie())),
@@ -60,17 +61,20 @@ export default function App() {
   }
 
   function newTurn() {
+    clearRecommendation()
     setDice(randomDice())
     setRollNumber(1)
   }
 
   function resetGame() {
+    clearRecommendation()
     setDice(randomDice())
     setRollNumber(1)
     setScorecard(emptyScorecard())
   }
 
   function setScore(category: Category, score: number | undefined) {
+    clearRecommendation()
     setScorecard((prev) => {
       const next = { ...prev }
       if (score === undefined) {
@@ -124,13 +128,22 @@ export default function App() {
                 highlightKeep={recommendation?.kind === 'keep'}
               />
               <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={runSolver} disabled={computing}>
+                  Suggest best move
+                </Button>
                 <Button onClick={rollDice} disabled={rollNumber >= 3}>
                   Roll dice
                 </Button>
                 <Button variant="secondary" onClick={newTurn}>
                   New turn (roll 1)
                 </Button>
-                <Button variant="outline" onClick={() => setDice(randomDice())}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    clearRecommendation()
+                    setDice(randomDice())
+                  }}
+                >
                   Randomize
                 </Button>
               </div>
@@ -142,7 +155,11 @@ export default function App() {
             </CardContent>
           </Card>
 
-          <RecommendationPanel recommendation={recommendation} />
+          <RecommendationPanel
+            recommendation={recommendation}
+            computing={computing}
+            idle={!recommendation && !computing && openCount > 0}
+          />
         </div>
 
         <ScorecardPanel
