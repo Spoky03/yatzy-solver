@@ -1,0 +1,25 @@
+{
+  "rollsPerTurn": 3,
+  "diceCount": 5,
+  "upperBonusThreshold": 63,
+  "upperBonusPoints": 35,
+  "categories": {
+    "upper": ["ones", "twos", "threes", "fours", "fives", "sixes"],
+    "lower": [
+      "onePair",
+      "twoPairs",
+      "threeOfAKind",
+      "fourOfAKind",
+      "smallStraight",
+      "largeStraight",
+      "fullHouse",
+      "yatzy",
+      "chance"
+    ]
+  },
+  "fixedScores": {
+    "smallStraight": 30,
+    "largeStraight": 40,
+    "yatzy": 50
+  }
+}
