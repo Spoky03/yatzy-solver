@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "benchmark:solver": "tsx scripts/benchmark-solver.ts",
     "export:ml-demos": "tsx scripts/export-ml-demos.ts",
-    "play:expert-games": "tsx scripts/play-expert-games.ts"
+    "play:expert-games": "tsx scripts/play-expert-games.ts",
+    "compute:expected-futures": "tsx scripts/compute-expected-futures.ts"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.8",

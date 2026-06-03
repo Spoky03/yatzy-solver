@@ -8,6 +8,7 @@ import {
   UPPER_CATEGORIES,
   upperSectionTotal,
 } from './rules'
+import { getExpectedFuture } from './expected-futures'
 import type { Category, DieValue, Scorecard } from './types'
 
 export type RecommendationKind = 'keep' | 'score'
@@ -55,28 +56,6 @@ export const ALL_CATEGORIES_LIST: Category[] = [
 /** Dice histogram: index 0 = ones, index 5 = sixes. */
 type Counts = [number, number, number, number, number, number]
 
-// Expected score per category over a fresh 3-roll turn played optimally.
-// Computed by: npx tsx scripts/compute-expected-futures.ts
-// Used as opportunity cost: score - expected_future = "surplus above average future roll".
-// Maximising surplus picks categories where we exceed typical expectations most.
-const EXPECTED_FUTURE: Record<Category, number> = {
-  ones: 2.11,
-  twos: 4.21,
-  threes: 6.32,
-  fours: 8.43,
-  fives: 10.53,
-  sixes: 12.64,
-  onePair: 10.63,
-  twoPairs: 11.91,
-  threeOfAKind: 9.55,
-  fourOfAKind: 4.57,
-  smallStraight: 18.46,
-  largeStraight: 10.44,
-  fullHouse: 6.97,
-  yatzy: 2.30,
-  chance: 23.33,
-}
-
 let categoryValueMemo = new Map<string, number>()
 
 function rulesKey(rules: YatzyRules): string {
@@ -114,7 +93,7 @@ function bestCategoryValue(
   for (const category of open) {
     const score = scoreCategory(dice, category)
 
-    let value = score - EXPECTED_FUTURE[category]
+    let value = score - getExpectedFuture(category, rules)
 
     if (UPPER_CATEGORIES.includes(category) && score > 0) {
       const face = UPPER_CATEGORIES.indexOf(category) + 1
