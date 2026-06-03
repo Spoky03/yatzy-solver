@@ -6,7 +6,7 @@ import { ScorecardPanel } from '@/components/ScorecardPanel'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { allCategoryScores } from '@/lib/yatzy/solver'
+import { allCategoryScores, recommendedCategory } from '@/lib/yatzy/solver'
 import {
   availableCategories,
   type Category,
@@ -42,8 +42,7 @@ export default function App() {
   const keepMask =
     recommendation?.kind === 'keep' ? recommendation.keepMask : undefined
 
-  const recommendedCategory =
-    recommendation?.kind === 'score' ? recommendation.category : undefined
+  const highlightedCategory = recommendedCategory(recommendation)
 
   function setDie(index: number, value: DieValue) {
     clearRecommendation()
@@ -165,7 +164,7 @@ export default function App() {
         <ScorecardPanel
           scorecard={scorecard}
           previewScores={previews}
-          recommendedCategory={recommendedCategory}
+          recommendedCategory={highlightedCategory}
           onSetScore={setScore}
         />
       </main>

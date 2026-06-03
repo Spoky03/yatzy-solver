@@ -60,7 +60,11 @@ export function RecommendationPanel({
           <>
             <p className="text-lg font-semibold">{recommendation.explanation}</p>
             <p className="text-sm text-muted-foreground">
-              Estimated value after optimal play:{' '}
+              Target category with current dice:{' '}
+              <span className="font-semibold text-accent">
+                {CATEGORY_LABELS[recommendation.targetCategory]}
+              </span>{' '}
+              ({recommendation.targetScore} pts). Estimated value after optimal play:{' '}
               <span className="font-mono font-semibold text-foreground">
                 {recommendation.expectedValue}
               </span>
