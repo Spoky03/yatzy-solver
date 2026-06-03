@@ -1,94 +1,135 @@
-import { useMemo, useState } from 'react'
-import { useSolver } from '@/hooks/useSolver'
-import { DiceInput } from '@/components/DiceInput'
-import { RecommendationPanel } from '@/components/RecommendationPanel'
-import { ScorecardPanel } from '@/components/ScorecardPanel'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { allCategoryScores, recommendedCategory } from '@/lib/yatzy/solver'
+import { useCallback, useMemo, useState } from "react";
+import { useDiceRollAnimation } from "@/hooks/useDiceRollAnimation";
+import { useSolver } from "@/hooks/useSolver";
+import { DiceInput } from "@/components/DiceInput";
+import { RecommendationPanel } from "@/components/RecommendationPanel";
+import { ScorecardPanel } from "@/components/ScorecardPanel";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { allCategoryScores, recommendedCategory } from "@/lib/yatzy/solver";
 import {
   availableCategories,
   type Category,
   type DieValue,
   emptyScorecard,
   type Scorecard,
-} from '@/lib/yatzy/types'
-import { Dices, RotateCcw } from 'lucide-react'
+} from "@/lib/yatzy/types";
+import { Dices, RotateCcw, Sparkles } from "lucide-react";
 
 function randomDie(): DieValue {
-  return (Math.floor(Math.random() * 6) + 1) as DieValue
+  return (Math.floor(Math.random() * 6) + 1) as DieValue;
 }
 
 function randomDice(): DieValue[] {
-  return Array.from({ length: 5 }, randomDie)
+  return Array.from({ length: 5 }, randomDie);
 }
 
 export default function App() {
-  const [dice, setDice] = useState<DieValue[]>([1, 2, 3, 4, 5])
-  const [rollNumber, setRollNumber] = useState<1 | 2 | 3>(1)
-  const [scorecard, setScorecard] = useState<Scorecard>(emptyScorecard)
+  const [dice, setDice] = useState<DieValue[]>([1, 2, 3, 4, 5]);
+  const [rollNumber, setRollNumber] = useState<1 | 2 | 3>(1);
+  const [scorecard, setScorecard] = useState<Scorecard>(emptyScorecard);
+  const [autoSuggest, setAutoSuggest] = useState(false);
+  const [keptDice, setKeptDice] = useState<boolean[]>(() =>
+    Array(5).fill(false),
+  );
 
   const { recommendation, computing, runSolver, clearRecommendation } =
-    useSolver(dice, rollNumber, scorecard)
+    useSolver(dice, rollNumber, scorecard);
+  const { rolling, isRolling, playRoll } = useDiceRollAnimation();
+
+  const maybeAutoSuggest = useCallback(() => {
+    if (autoSuggest && availableCategories(scorecard).length > 0) {
+      runSolver();
+    }
+  }, [autoSuggest, scorecard, runSolver]);
 
   const previews = useMemo(() => {
-    const rows = allCategoryScores(dice, scorecard)
+    const rows = allCategoryScores(dice, scorecard);
     return Object.fromEntries(
       rows.filter((r) => r.available).map((r) => [r.category, r.score]),
-    ) as Partial<Record<Category, number>>
-  }, [dice, scorecard])
+    ) as Partial<Record<Category, number>>;
+  }, [dice, scorecard]);
 
-  const keepMask =
-    recommendation?.kind === 'keep' ? recommendation.keepMask : undefined
+  const suggestedKeepMask =
+    recommendation?.kind === "keep" ? recommendation.keepMask : undefined;
 
-  const highlightedCategory = recommendedCategory(recommendation)
+  const highlightedCategory = recommendedCategory(recommendation);
+
+  const canPickKeeps = rollNumber < 3 && !isRolling;
 
   function setDie(index: number, value: DieValue) {
-    clearRecommendation()
-    setDice((prev) => prev.map((d, i) => (i === index ? value : d)))
+    clearRecommendation();
+    setDice((prev) => prev.map((d, i) => (i === index ? value : d)));
   }
 
-  function rollDice() {
-    if (rollNumber >= 3) return
-    clearRecommendation()
-    const mask = keepMask ?? Array(5).fill(false)
-    setDice((prev) =>
-      prev.map((d, i) => (mask[i] ? d : randomDie())),
-    )
-    setRollNumber((r) => Math.min(3, r + 1) as 1 | 2 | 3)
+  function toggleKeep(index: number) {
+    if (!canPickKeeps) return;
+    setKeptDice((prev) => prev.map((kept, i) => (i === index ? !kept : kept)));
   }
 
-  function newTurn() {
-    clearRecommendation()
-    setDice(randomDice())
-    setRollNumber(1)
+  function clearKeeps() {
+    setKeptDice(Array(5).fill(false));
   }
 
-  function resetGame() {
-    clearRecommendation()
-    setDice(randomDice())
-    setRollNumber(1)
-    setScorecard(emptyScorecard())
-  }
-
-  function setScore(category: Category, score: number | undefined) {
-    clearRecommendation()
-    setScorecard((prev) => {
-      const next = { ...prev }
-      if (score === undefined) {
-        delete next[category]
-      } else {
-        next[category] = score
-      }
-      return next
-    })
-    if (score !== undefined) {
-      newTurn()
+  function applySuggestedKeeps() {
+    if (suggestedKeepMask) {
+      setKeptDice([...suggestedKeepMask]);
     }
   }
 
-  const openCount = availableCategories(scorecard).length
+  function rollDice() {
+    if (rollNumber >= 3 || isRolling) return;
+    clearRecommendation();
+    const rollMask = keptDice.map((keep) => !keep);
+    const final = dice.map((d, i) => (keptDice[i] ? d : randomDie()));
+    playRoll(rollMask, final, setDice, () => {
+      setRollNumber((r) => Math.min(3, r + 1) as 1 | 2 | 3);
+      maybeAutoSuggest();
+    });
+  }
+
+  function newTurn() {
+    if (isRolling) return;
+    clearRecommendation();
+    clearKeeps();
+    const final = randomDice();
+    playRoll(Array(5).fill(true), final, setDice, () => {
+      setRollNumber(1);
+      maybeAutoSuggest();
+    });
+  }
+
+  function resetGame() {
+    if (isRolling) return;
+    clearRecommendation();
+    clearKeeps();
+    const final = randomDice();
+    playRoll(Array(5).fill(true), final, setDice, () => {
+      setRollNumber(1);
+      setScorecard(emptyScorecard());
+    });
+  }
+
+  function setScore(category: Category, score: number | undefined) {
+    clearRecommendation();
+    setScorecard((prev) => {
+      const next = { ...prev };
+      if (score === undefined) {
+        delete next[category];
+      } else {
+        next[category] = score;
+      }
+      return next;
+    });
+    if (score !== undefined) {
+      newTurn();
+    }
+  }
+
+  const openCount = availableCategories(scorecard).length;
 
   return (
     <div className="min-h-svh bg-background">
@@ -122,33 +163,98 @@ export default function App() {
             <CardContent className="space-y-6">
               <DiceInput
                 dice={dice}
-                keepMask={keepMask}
+                keptMask={keptDice}
+                suggestedKeepMask={suggestedKeepMask}
+                rolling={rolling}
+                canToggleKeep={canPickKeeps}
                 onDieChange={setDie}
-                highlightKeep={recommendation?.kind === 'keep'}
+                onToggleKeep={toggleKeep}
               />
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button onClick={runSolver} disabled={computing}>
-                  Suggest best move
-                </Button>
-                <Button onClick={rollDice} disabled={rollNumber >= 3}>
+              {canPickKeeps && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearKeeps}
+                    disabled={!keptDice.some(Boolean)}
+                  >
+                    Clear keeps
+                  </Button>
+                  {suggestedKeepMask && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={applySuggestedKeeps}
+                    >
+                      Use suggestion
+                    </Button>
+                  )}
+                </div>
+              )}
+              <div className="flex items-center justify-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+                <Switch
+                  id="auto-suggest"
+                  checked={autoSuggest}
+                  onCheckedChange={(checked) => {
+                    setAutoSuggest(checked);
+                    if (checked && availableCategories(scorecard).length > 0) {
+                      runSolver();
+                    }
+                  }}
+                />
+                <Label
+                  htmlFor="auto-suggest"
+                  className="flex cursor-pointer items-center gap-1.5"
+                >
+                  <Sparkles className="h-4 w-4 text-muted-foreground" />
+                  Auto suggest
+                </Label>
+              </div>
+              <div className="grid grid-cols-2 gap-8">
+                <Button
+                  onClick={rollDice}
+                  disabled={rollNumber >= 3 || isRolling}
+                >
                   Roll dice
                 </Button>
-                <Button variant="secondary" onClick={newTurn}>
+                <Button
+                  onClick={runSolver}
+                  disabled={computing}
+                  variant="secondary"
+                >
+                  Suggest best move
+                </Button>
+
+                <Button
+                  variant="outline"
+                  onClick={newTurn}
+                  disabled={isRolling}
+                >
                   New turn (roll 1)
                 </Button>
                 <Button
                   variant="outline"
+                  disabled={isRolling}
                   onClick={() => {
-                    clearRecommendation()
-                    setDice(randomDice())
+                    clearRecommendation();
+                    clearKeeps();
+                    const final = randomDice();
+                    playRoll(Array(5).fill(true), final, setDice);
                   }}
                 >
                   Randomize
                 </Button>
+                <Button variant="outline" onClick={console.log('auto play')} className="col-span-2">
+                  Auto play
+                </Button>
               </div>
-              {recommendation?.kind === 'keep' && (
+              <div></div>
+              {canPickKeeps && (
                 <p className="text-center text-xs text-muted-foreground">
-                  Highlighted dice are recommended to keep before rolling.
+                  Click dice to keep them before rolling.
+                  {suggestedKeepMask && (
+                    <> Dashed border = solver suggestion · ✓ = kept by you.</>
+                  )}
                 </p>
               )}
             </CardContent>
@@ -157,7 +263,9 @@ export default function App() {
           <RecommendationPanel
             recommendation={recommendation}
             computing={computing}
-            idle={!recommendation && !computing && openCount > 0}
+            idle={
+              !recommendation && !computing && openCount > 0 && !autoSuggest
+            }
           />
         </div>
 
@@ -169,5 +277,5 @@ export default function App() {
         />
       </main>
     </div>
-  )
+  );
 }

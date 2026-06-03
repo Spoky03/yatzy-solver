@@ -48,3 +48,46 @@ body {
   color: var(--color-foreground);
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
 }
+
+@keyframes dice-roll {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  25% {
+    transform: rotate(-10deg) translateY(-3px);
+  }
+  50% {
+    transform: rotate(9deg) translateY(2px);
+  }
+  75% {
+    transform: rotate(-6deg) translateY(-1px);
+  }
+}
+
+@keyframes pip-tumble {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.65);
+  }
+}
+
+.animate-dice-roll {
+  animation: dice-roll 0.45s ease-in-out infinite;
+}
+
+.animate-pip-tumble {
+  animation: pip-tumble 0.12s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dice-roll,
+  .animate-pip-tumble {
+    animation: none;
+  }
+}
