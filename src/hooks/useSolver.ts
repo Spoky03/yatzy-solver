@@ -34,5 +34,17 @@ export function useSolver(
     setPending(false)
   }, [])
 
-  return { recommendation, computing, runSolver, clearRecommendation }
+  const showRecommendation = useCallback((rec: Recommendation | null) => {
+    setRecommendation(rec)
+    setComputing(false)
+    setPending(false)
+  }, [])
+
+  return {
+    recommendation,
+    computing,
+    runSolver,
+    clearRecommendation,
+    showRecommendation,
+  }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { startNewTurnRoll, useAutoPlay } from "@/hooks/useAutoPlay";
 import { useDiceRollAnimation } from "@/hooks/useDiceRollAnimation";
 import { useSolver } from "@/hooks/useSolver";
 import { DiceInput } from "@/components/DiceInput";
@@ -17,7 +18,7 @@ import {
   emptyScorecard,
   type Scorecard,
 } from "@/lib/yatzy/types";
-import { Dices, RotateCcw, Sparkles } from "lucide-react";
+import { Dices, Play, RotateCcw, Sparkles, Square } from "lucide-react";
 
 function randomDie(): DieValue {
   return (Math.floor(Math.random() * 6) + 1) as DieValue;
@@ -32,13 +33,58 @@ export default function App() {
   const [rollNumber, setRollNumber] = useState<1 | 2 | 3>(1);
   const [scorecard, setScorecard] = useState<Scorecard>(emptyScorecard);
   const [autoSuggest, setAutoSuggest] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
   const [keptDice, setKeptDice] = useState<boolean[]>(() =>
     Array(5).fill(false),
   );
 
-  const { recommendation, computing, runSolver, clearRecommendation } =
-    useSolver(dice, rollNumber, scorecard);
+  const {
+    recommendation,
+    computing,
+    runSolver,
+    clearRecommendation,
+    showRecommendation,
+  } = useSolver(dice, rollNumber, scorecard);
   const { rolling, isRolling, playRoll } = useDiceRollAnimation();
+
+  const clearKeeps = useCallback(() => {
+    setKeptDice(Array(5).fill(false));
+  }, []);
+
+  const handleAutoScore = useCallback(
+    (category: Category, score: number) => {
+      clearRecommendation();
+      setScorecard((prev) => {
+        const next = { ...prev, [category]: score };
+        const openLeft = availableCategories(next).length;
+        if (openLeft === 0) {
+          queueMicrotask(() => setAutoPlay(false));
+        } else {
+          queueMicrotask(() =>
+            startNewTurnRoll(playRoll, setDice, setRollNumber, clearKeeps),
+          );
+        }
+        return next;
+      });
+    },
+    [clearRecommendation, playRoll, clearKeeps],
+  );
+
+  useAutoPlay({
+    active: autoPlay,
+    dice,
+    rollNumber,
+    scorecard,
+    isRolling,
+    onStop: () => setAutoPlay(false),
+    onSetDice: setDice,
+    onSetRollNumber: setRollNumber,
+    onSetKeptDice: setKeptDice,
+    onScore: handleAutoScore,
+    onShowRecommendation: showRecommendation,
+    onClearRecommendation: clearRecommendation,
+    playRoll,
+  });
 
   const maybeAutoSuggest = useCallback(() => {
     if (autoSuggest && availableCategories(scorecard).length > 0) {
@@ -58,7 +104,8 @@ export default function App() {
 
   const highlightedCategory = recommendedCategory(recommendation);
 
-  const canPickKeeps = rollNumber < 3 && !isRolling;
+  const canPickKeeps = rollNumber < 3 && !isRolling && !autoPlay;
+  const controlsDisabled = autoPlay || isRolling;
 
   function setDie(index: number, value: DieValue) {
     clearRecommendation();
@@ -70,10 +117,6 @@ export default function App() {
     setKeptDice((prev) => prev.map((kept, i) => (i === index ? !kept : kept)));
   }
 
-  function clearKeeps() {
-    setKeptDice(Array(5).fill(false));
-  }
-
   function applySuggestedKeeps() {
     if (suggestedKeepMask) {
       setKeptDice([...suggestedKeepMask]);
@@ -81,7 +124,7 @@ export default function App() {
   }
 
   function rollDice() {
-    if (rollNumber >= 3 || isRolling) return;
+    if (rollNumber >= 3 || isRolling || autoPlay) return;
     clearRecommendation();
     const rollMask = keptDice.map((keep) => !keep);
     const final = dice.map((d, i) => (keptDice[i] ? d : randomDie()));
@@ -92,7 +135,7 @@ export default function App() {
   }
 
   function newTurn() {
-    if (isRolling) return;
+    if (isRolling || autoPlay) return;
     clearRecommendation();
     clearKeeps();
     const final = randomDice();
@@ -104,6 +147,7 @@ export default function App() {
 
   function resetGame() {
     if (isRolling) return;
+    setAutoPlay(false);
     clearRecommendation();
     clearKeeps();
     const final = randomDice();
@@ -191,35 +235,60 @@ export default function App() {
                   )}
                 </div>
               )}
-              <div className="flex items-center justify-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
-                <Switch
-                  id="auto-suggest"
-                  checked={autoSuggest}
-                  onCheckedChange={(checked) => {
-                    setAutoSuggest(checked);
-                    if (checked && availableCategories(scorecard).length > 0) {
-                      runSolver();
-                    }
-                  }}
-                />
-                <Label
-                  htmlFor="auto-suggest"
-                  className="flex cursor-pointer items-center gap-1.5"
-                >
-                  <Sparkles className="h-4 w-4 text-muted-foreground" />
-                  Auto suggest
-                </Label>
+              <div className="flex flex-wrap items-center justify-center gap-4">
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+                  <Switch
+                    id="auto-suggest"
+                    checked={autoSuggest}
+                    disabled={autoPlay}
+                    onCheckedChange={(checked) => {
+                      setAutoSuggest(checked);
+                      if (checked && availableCategories(scorecard).length > 0) {
+                        runSolver();
+                      }
+                    }}
+                  />
+                  <Label
+                    htmlFor="auto-suggest"
+                    className="flex cursor-pointer items-center gap-1.5"
+                  >
+                    <Sparkles className="h-4 w-4 text-muted-foreground" />
+                    Auto suggest
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+                  <Switch
+                    id="auto-play"
+                    checked={autoPlay}
+                    disabled={isRolling || openCount === 0}
+                    onCheckedChange={(checked) => {
+                      setAutoPlay(checked);
+                      if (checked) setAutoSuggest(true);
+                    }}
+                  />
+                  <Label
+                    htmlFor="auto-play"
+                    className="flex cursor-pointer items-center gap-1.5"
+                  >
+                    {autoPlay ? (
+                      <Square className="h-4 w-4 text-muted-foreground" />
+                    ) : (
+                      <Play className="h-4 w-4 text-muted-foreground" />
+                    )}
+                    Auto play
+                  </Label>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-8">
                 <Button
                   onClick={rollDice}
-                  disabled={rollNumber >= 3 || isRolling}
+                  disabled={rollNumber >= 3 || controlsDisabled}
                 >
                   Roll dice
                 </Button>
                 <Button
                   onClick={runSolver}
-                  disabled={computing}
+                  disabled={computing || autoPlay}
                   variant="secondary"
                 >
                   Suggest best move
@@ -228,13 +297,13 @@ export default function App() {
                 <Button
                   variant="outline"
                   onClick={newTurn}
-                  disabled={isRolling}
+                  disabled={controlsDisabled}
                 >
                   New turn (roll 1)
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={isRolling}
+                  disabled={controlsDisabled}
                   onClick={() => {
                     clearRecommendation();
                     clearKeeps();
@@ -244,11 +313,12 @@ export default function App() {
                 >
                   Randomize
                 </Button>
-                <Button variant="outline" onClick={console.log('auto play')} className="col-span-2">
-                  Auto play
-                </Button>
               </div>
-              <div></div>
+              {autoPlay && (
+                <p className="text-center text-xs font-medium text-accent">
+                  Auto play running — solver drives keeps, rolls, and scoring.
+                </p>
+              )}
               {canPickKeeps && (
                 <p className="text-center text-xs text-muted-foreground">
                   Click dice to keep them before rolling.
@@ -264,7 +334,11 @@ export default function App() {
             recommendation={recommendation}
             computing={computing}
             idle={
-              !recommendation && !computing && openCount > 0 && !autoSuggest
+              !recommendation &&
+              !computing &&
+              openCount > 0 &&
+              !autoSuggest &&
+              !autoPlay
             }
           />
         </div>
