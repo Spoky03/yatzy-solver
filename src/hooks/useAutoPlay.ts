@@ -2,10 +2,9 @@ import { useCallback, useEffect, useRef } from 'react'
 import { solve, type Recommendation } from '@/lib/yatzy/solver'
 import {
   availableCategories,
-  type Category,
-  type DieValue,
-  type Scorecard,
-} from '@/lib/yatzy/types'
+  type YatzyRules,
+} from '@/lib/yatzy/rules'
+import type { Category, DieValue, Scorecard } from '@/lib/yatzy/types'
 
 const STEP_DELAY_MS = 500
 
@@ -22,6 +21,7 @@ interface UseAutoPlayOptions {
   dice: DieValue[]
   rollNumber: 1 | 2 | 3
   scorecard: Scorecard
+  rules: YatzyRules
   isRolling: boolean
   onStop: () => void
   onSetDice: (dice: DieValue[]) => void
@@ -43,6 +43,7 @@ export function useAutoPlay({
   dice,
   rollNumber,
   scorecard,
+  rules,
   isRolling,
   onStop,
   onSetDice,
@@ -78,13 +79,13 @@ export function useAutoPlay({
   const runStep = useCallback(() => {
     if (!activeRef.current || isRolling) return
 
-    const open = availableCategories(scorecard)
+    const open = availableCategories(scorecard, rules)
     if (open.length === 0) {
       onStop()
       return
     }
 
-    const rec = solve(dice, rollNumber, scorecard)
+    const rec = solve(dice, rollNumber, scorecard, rules)
     onShowRecommendation(rec)
 
     if (!rec) {
@@ -118,6 +119,7 @@ export function useAutoPlay({
     dice,
     rollNumber,
     scorecard,
+    rules,
     isRolling,
     onStop,
     onSetDice,
@@ -141,7 +143,7 @@ export function useAutoPlay({
 
     schedule(() => runStepRef.current())
     return clearTimer
-  }, [active, isRolling, dice, rollNumber, scorecard, schedule, clearTimer])
+  }, [active, isRolling, dice, rollNumber, scorecard, rules, schedule, clearTimer])
 
   useEffect(() => clearTimer, [clearTimer])
 

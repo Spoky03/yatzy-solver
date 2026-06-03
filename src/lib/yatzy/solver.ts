@@ -1,12 +1,14 @@
 import { scoreCategory } from './scoring'
 import {
   availableCategories,
-  type Category,
-  type DieValue,
-  type Scorecard,
+  DEFAULT_RULES,
+  getAllCategories,
+  scorecardKey,
+  type YatzyRules,
   UPPER_CATEGORIES,
   upperSectionTotal,
-} from './types'
+} from './rules'
+import type { Category, DieValue, Scorecard } from './types'
 
 export type RecommendationKind = 'keep' | 'score'
 
@@ -50,8 +52,6 @@ export const ALL_CATEGORIES_LIST: Category[] = [
   'chance',
 ]
 
-const ALL_CATEGORIES = ALL_CATEGORIES_LIST
-
 /** Dice histogram: index 0 = ones, index 5 = sixes. */
 type Counts = [number, number, number, number, number, number]
 
@@ -79,14 +79,19 @@ const EXPECTED_FUTURE: Record<Category, number> = {
 
 let categoryValueMemo = new Map<string, number>()
 
+function rulesKey(rules: YatzyRules): string {
+  return `${rules.upperBonusThreshold}|${rules.upperBonusPoints}|${rules.includeOnePair ? 1 : 0}|${rules.includeTwoPairs ? 1 : 0}`
+}
+
 function bestCategoryValueFromCounts(
   counts: Counts,
   scorecard: Scorecard,
+  rules: YatzyRules,
 ): number {
-  const key = `${countsKey(counts)}|${scorecardKey(scorecard)}`
+  const key = `${countsKey(counts)}|${scorecardKey(scorecard, rules)}|${rulesKey(rules)}`
   const cached = categoryValueMemo.get(key)
   if (cached !== undefined) return cached
-  const v = bestCategoryValue(countsToDice(counts), scorecard)?.value ?? 0
+  const v = bestCategoryValue(countsToDice(counts), scorecard, rules)?.value ?? 0
   categoryValueMemo.set(key, v)
   return v
 }
@@ -94,32 +99,38 @@ function bestCategoryValueFromCounts(
 function bestCategoryValue(
   dice: DieValue[],
   scorecard: Scorecard,
+  rules: YatzyRules,
 ): { category: Category; score: number; value: number } | null {
-  const open = availableCategories(scorecard)
+  const open = availableCategories(scorecard, rules)
   if (open.length === 0) return null
 
   const upperTotal = upperSectionTotal(scorecard)
+  const bonusScale = rules.upperBonusPoints / 35
+  const bonusClinchValue = 28 * bonusScale
+  const onTrackScale = 0.5 * bonusScale
 
   let best: { category: Category; score: number; value: number } | null = null
 
   for (const category of open) {
     const score = scoreCategory(dice, category)
 
-    // Strategic surplus: how much this score exceeds a typical future roll.
-    // Maximising surplus means we score where we beat expectations the most,
-    // preserving "easy" slots (e.g. Chance) for weaker future rolls.
     let value = score - EXPECTED_FUTURE[category]
 
-    // Upper-section bonus incentive.
     if (UPPER_CATEGORIES.includes(category) && score > 0) {
       const face = UPPER_CATEGORIES.indexOf(category) + 1
       const newTotal = upperTotal + score
-      if (newTotal >= 63 && upperTotal < 63) {
-        // Clinches the 35-pt bonus — extremely valuable.
-        value += 28
-      } else if (score >= face * 3) {
-        // Scoring at or above the "3 per face" on-track threshold.
-        value += 5
+      const potential = newTotal
+      if (
+        newTotal >= rules.upperBonusThreshold &&
+        upperTotal < rules.upperBonusThreshold
+      ) {
+        value += bonusClinchValue
+      } else if (potential < rules.upperBonusThreshold) {
+        const gap = rules.upperBonusThreshold - potential
+        value += Math.max(0, (18 - gap) * onTrackScale)
+      }
+      if (score >= face * 3) {
+        value += 5 * bonusScale
       }
     }
 
@@ -175,10 +186,6 @@ function subtractCounts(from: Counts, sub: Counts): Counts {
     from[4] - sub[4],
     from[5] - sub[5],
   ]
-}
-
-function scorecardKey(scorecard: Scorecard): string {
-  return ALL_CATEGORIES.map((c) => (scorecard[c] !== undefined ? '1' : '0')).join('')
 }
 
 /** All ways to distribute n pips across 6 faces (stars-and-bars). */
@@ -304,13 +311,14 @@ function maxEvFromCounts(
   counts: Counts,
   rerollsLeft: number,
   scorecard: Scorecard,
+  rules: YatzyRules,
 ): MaxEvResult {
-  const key = `${countsKey(counts)}|${rerollsLeft}|${scorecardKey(scorecard)}`
+  const key = `${countsKey(counts)}|${rerollsLeft}|${scorecardKey(scorecard, rules)}|${rulesKey(rules)}`
   const cached = maxEvMemo.get(key)
   if (cached !== undefined) return cached
 
   if (rerollsLeft === 0) {
-    const v = bestCategoryValueFromCounts(counts, scorecard)
+    const v = bestCategoryValueFromCounts(counts, scorecard, rules)
     const result: MaxEvResult = { value: v, keep: [0, 0, 0, 0, 0, 0] }
     maxEvMemo.set(key, result)
     return result
@@ -327,9 +335,9 @@ function maxEvFromCounts(
       const p = distributionProbability(roll, rerollN)
 
       if (rerollsLeft === 1) {
-        ev += p * bestCategoryValueFromCounts(after, scorecard)
+        ev += p * bestCategoryValueFromCounts(after, scorecard, rules)
       } else {
-        ev += p * maxEvFromCounts(after, rerollsLeft - 1, scorecard).value
+        ev += p * maxEvFromCounts(after, rerollsLeft - 1, scorecard, rules).value
       }
     }
 
@@ -360,6 +368,7 @@ function evForKeepMask(
   mask: boolean[],
   rerollsLeft: number,
   scorecard: Scorecard,
+  rules: YatzyRules,
 ): number {
   const keep = keptCountsFromMask(dice, mask)
   const rerollN = 5 - dice.filter((_, i) => mask[i]).length
@@ -370,9 +379,9 @@ function evForKeepMask(
     const p = distributionProbability(roll, rerollN)
 
     if (rerollsLeft === 1) {
-      ev += p * bestCategoryValueFromCounts(after, scorecard)
+      ev += p * bestCategoryValueFromCounts(after, scorecard, rules)
     } else {
-      ev += p * maxEvFromCounts(after, rerollsLeft - 1, scorecard).value
+      ev += p * maxEvFromCounts(after, rerollsLeft - 1, scorecard, rules).value
     }
   }
 
@@ -382,9 +391,10 @@ function evForKeepMask(
 function buildScoreRecommendation(
   dice: DieValue[],
   scorecard: Scorecard,
+  rules: YatzyRules,
   prefix?: string,
 ): ScoreRecommendation | null {
-  const best = bestCategoryValue(dice, scorecard)
+  const best = bestCategoryValue(dice, scorecard, rules)
   if (!best) return null
 
   const explanation =
@@ -408,6 +418,7 @@ function buildKeepRecommendation(
   bestEv: number,
   rerollsLeft: number,
   scorecard: Scorecard,
+  rules: YatzyRules,
 ): Recommendation | null {
   const keptFaces = dice.filter((_, i) => bestMask[i])
   const rerollCount = 5 - keptFaces.length
@@ -416,11 +427,12 @@ function buildKeepRecommendation(
     return buildScoreRecommendation(
       dice,
       scorecard,
+      rules,
       'Keep all dice — no benefit from rerolling.',
     )
   }
 
-  const target = bestCategoryValue(dice, scorecard)
+  const target = bestCategoryValue(dice, scorecard, rules)
   if (!target) return null
 
   const explanation =
@@ -447,22 +459,39 @@ export function recommendedCategory(
   return recommendation.targetCategory
 }
 
+/** Clear DP memo between unrelated games (optional; keys include scorecard state). */
+export function clearSolverCache(): void {
+  maxEvMemo = new Map()
+  categoryValueMemo = new Map()
+}
+
 export function solveWithStrategy(
   dice: DieValue[],
   rollNumber: 1 | 2 | 3,
   scorecard: Scorecard,
   strategy: SolveStrategy = 'full',
+  rules: YatzyRules = DEFAULT_RULES,
 ): Recommendation | null {
-  maxEvMemo = new Map()
-  categoryValueMemo = new Map()
   const rerollsLeft = 3 - rollNumber
 
   if (rerollsLeft > 0) {
     if (strategy === 'full') {
       const counts = diceToCounts(dice)
-      const { value: bestEv, keep } = maxEvFromCounts(counts, rerollsLeft, scorecard)
+      const { value: bestEv, keep } = maxEvFromCounts(
+        counts,
+        rerollsLeft,
+        scorecard,
+        rules,
+      )
       const bestMask = maskFromKeepCounts(dice, keep)
-      return buildKeepRecommendation(dice, bestMask, bestEv, rerollsLeft, scorecard)
+      return buildKeepRecommendation(
+        dice,
+        bestMask,
+        bestEv,
+        rerollsLeft,
+        scorecard,
+        rules,
+      )
     }
 
     const masks = candidateKeepMasks(dice)
@@ -470,17 +499,24 @@ export function solveWithStrategy(
     let bestEv = -Infinity
 
     for (const keepMask of masks) {
-      const ev = evForKeepMask(dice, keepMask, rerollsLeft, scorecard)
+      const ev = evForKeepMask(dice, keepMask, rerollsLeft, scorecard, rules)
       if (ev > bestEv) {
         bestEv = ev
         bestMask = keepMask
       }
     }
 
-    return buildKeepRecommendation(dice, bestMask, bestEv, rerollsLeft, scorecard)
+    return buildKeepRecommendation(
+      dice,
+      bestMask,
+      bestEv,
+      rerollsLeft,
+      scorecard,
+      rules,
+    )
   }
 
-  return buildScoreRecommendation(dice, scorecard)
+  return buildScoreRecommendation(dice, scorecard, rules)
 }
 
 /** Exact solver: all 32 keep subsets, full outcome distribution (multiset DP). */
@@ -488,16 +524,18 @@ export function solve(
   dice: DieValue[],
   rollNumber: 1 | 2 | 3,
   scorecard: Scorecard,
+  rules: YatzyRules = DEFAULT_RULES,
 ): Recommendation | null {
-  return solveWithStrategy(dice, rollNumber, scorecard, 'full')
+  return solveWithStrategy(dice, rollNumber, scorecard, 'full', rules)
 }
 
 export function allCategoryScores(
   dice: DieValue[],
   scorecard: Scorecard,
+  rules: YatzyRules = DEFAULT_RULES,
 ): { category: Category; score: number; available: boolean }[] {
-  const open = new Set(availableCategories(scorecard))
-  return ALL_CATEGORIES.map((category) => ({
+  const open = new Set(availableCategories(scorecard, rules))
+  return getAllCategories(rules).map((category) => ({
     category,
     score: scoreCategory(dice, category),
     available: open.has(category),

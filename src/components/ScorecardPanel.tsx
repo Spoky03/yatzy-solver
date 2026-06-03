@@ -2,18 +2,22 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import {
-  CATEGORY_LABELS,
-  type Category,
-  CATEGORIES,
-  LOWER_CATEGORIES,
+  getLowerCategories,
+  grandTotal,
   UPPER_CATEGORIES,
   upperBonus,
   upperSectionTotal,
+  type YatzyRules,
+} from '@/lib/yatzy/rules'
+import {
+  CATEGORY_LABELS,
+  type Category,
   type Scorecard,
 } from '@/lib/yatzy/types'
 
 interface ScorecardPanelProps {
   scorecard: Scorecard
+  rules: YatzyRules
   previewScores?: Partial<Record<Category, number>>
   recommendedCategory?: Category
   onSetScore: (category: Category, score: number | undefined) => void
@@ -21,12 +25,15 @@ interface ScorecardPanelProps {
 
 export function ScorecardPanel({
   scorecard,
+  rules,
   previewScores,
   recommendedCategory,
   onSetScore,
 }: ScorecardPanelProps) {
   const upperTotal = upperSectionTotal(scorecard)
-  const bonus = upperBonus(scorecard)
+  const bonus = upperBonus(scorecard, rules)
+  const lowerCategories = getLowerCategories(rules)
+  const total = grandTotal(scorecard, rules)
 
   return (
     <Card>
@@ -44,15 +51,19 @@ export function ScorecardPanel({
         />
         <div className="flex justify-between rounded-md bg-secondary px-3 py-2 text-sm">
           <span>Upper total</span>
-          <span className="font-mono font-semibold">{upperTotal} / 63</span>
+          <span className="font-mono font-semibold">
+            {upperTotal} / {rules.upperBonusThreshold}
+          </span>
         </div>
         <div className="flex justify-between rounded-md bg-secondary px-3 py-2 text-sm">
-          <span>Bonus (35 if ≥63)</span>
+          <span>
+            Bonus ({rules.upperBonusPoints} if ≥{rules.upperBonusThreshold})
+          </span>
           <span className="font-mono font-semibold">{bonus}</span>
         </div>
         <Section
           title="Lower section"
-          categories={LOWER_CATEGORIES}
+          categories={lowerCategories}
           scorecard={scorecard}
           previewScores={previewScores}
           recommendedCategory={recommendedCategory}
@@ -60,9 +71,7 @@ export function ScorecardPanel({
         />
         <div className="flex justify-between border-t border-border pt-3 text-sm font-semibold">
           <span>Grand total</span>
-          <span className="font-mono">
-            {CATEGORIES.reduce((s, c) => s + (scorecard[c] ?? 0), 0) + bonus}
-          </span>
+          <span className="font-mono">{total}</span>
         </div>
       </CardContent>
     </Card>
